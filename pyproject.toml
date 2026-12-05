@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "source-pivot"
+dynamic = ["version"]
+description = "Link many AWS identities and accounts back to one attacker source across principals, accounts and long time windows, from CloudTrail logs."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Murat Bekgi" }]
+keywords = ["aws", "cloudtrail", "incident-response", "threat-hunting", "dfir", "security"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Information Technology",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Security",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/garag0l/source-pivot"
+Issues = "https://github.com/garag0l/source-pivot/issues"
+
+[project.scripts]
+source-pivot = "source_pivot.cli:main"
+
+[tool.hatch.version]
+path = "src/source_pivot/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/source_pivot"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
