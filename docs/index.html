@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>source-pivot</title>
+<meta name="description" content="Link many AWS identities and accounts back to one attacker source — runs the real source-pivot engine in your browser via WebAssembly. Nothing leaves the page.">
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#9198a1;
+    --accent:#2f81f7; --crit:#f85149; --high:#d29922; --ok:#3fb950; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .wrap{max-width:1000px;margin:0 auto;padding:24px 16px 64px}
+  h1{font-size:26px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 20px}
+  .sub code{font-family:var(--mono);color:var(--fg)}
+  a{color:var(--accent)}
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px}
+  label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+  textarea{width:100%;min-height:200px;background:#0b0f14;color:var(--fg);border:1px solid var(--border);border-radius:8px;padding:10px;font-family:var(--mono);font-size:13px;resize:vertical}
+  .row{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-top:12px}
+  .fld{flex:1 1 120px;min-width:110px}
+  input[type=number]{width:100%;background:#0b0f14;color:var(--fg);border:1px solid var(--border);border-radius:8px;padding:8px;font-family:var(--mono)}
+  button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:15px;font-weight:600;cursor:pointer}
+  button.ghost{background:transparent;border:1px solid var(--border);color:var(--fg);font-weight:500}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .btns{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+  #status{font-family:var(--mono);font-size:13px;color:var(--muted);margin:10px 0}
+  table{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}
+  th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+  td.mono,.src{font-family:var(--mono);font-size:13px}
+  .score{font-weight:700}
+  .s-crit{color:var(--crit)} .s-high{color:var(--high)} .s-ok{color:var(--ok)}
+  details{margin:10px 0;border:1px solid var(--border);border-radius:8px;padding:0 12px;background:#0b0f14}
+  details summary{cursor:pointer;padding:10px 0;font-family:var(--mono);font-size:13px}
+  details .find{padding:4px 0;font-size:13px;border-top:1px solid var(--border)}
+  details .find b{color:var(--accent)}
+  .tl{max-height:300px;overflow:auto;margin:8px 0 12px}
+  .tag{display:inline-block;background:#21262d;border:1px solid var(--border);border-radius:5px;padding:1px 6px;margin:1px 2px;font-family:var(--mono);font-size:12px}
+  .foot{color:var(--muted);font-size:12px;margin-top:28px;border-top:1px solid var(--border);padding-top:14px}
+  .err{color:var(--crit);font-family:var(--mono);white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>source-pivot</h1>
+  <p class="sub">Link many AWS identities and accounts back to <b>one attacker source</b> across principals, accounts and weeks — the CloudTrail axis most detection misses. This page runs the <b>actual <code>source-pivot</code> Python engine</b> in your browser via WebAssembly (Pyodide). Paste CloudTrail JSON; <b>nothing leaves the page</b>.</p>
+
+  <div class="panel">
+    <label for="ct">CloudTrail JSON — <code>{"Records":[…]}</code>, a JSON array, or JSON-lines</label>
+    <textarea id="ct" placeholder='{"Records": [ ... ]}'></textarea>
+    <div class="row">
+      <div class="fld"><label>Window (days)</label><input type="number" id="window" value="30" min="1"></div>
+      <div class="fld"><label>Min principals</label><input type="number" id="minp" value="3" min="1"></div>
+      <div class="fld"><label>Min score</label><input type="number" id="mins" value="1" min="0"></div>
+    </div>
+    <div class="btns">
+      <button id="run" disabled>Analyze</button>
+      <button class="ghost" id="example">Load example</button>
+    </div>
+    <div id="status">Loading the engine…</div>
+  </div>
+
+  <div id="out"></div>
+
+  <div class="foot">
+    Defensive, authorized use only — reads CloudTrail logs you are permitted to review; it never calls AWS.
+    Source & CLI: <a href="https://github.com/garag0l/source-pivot">github.com/garag0l/source-pivot</a>.
+    Runs <code>source-pivot 0.1.1</code> entirely client-side.
+  </div>
+</div>
+
+<script type="module">
+const WHEEL = "source_pivot-0.1.1-py3-none-any.whl";
+const statusEl = document.getElementById("status");
+const runBtn = document.getElementById("run");
+const outEl = document.getElementById("out");
+
+const GLUE = `
+import json
+from source_pivot.ingest import events_from_bytes
+from source_pivot.checks import analyze, Config
+from source_pivot.report import to_json
+
+def run_analysis(text, window_days, min_principals, min_score):
+    events = events_from_bytes(text.encode("utf-8"))
+    cfg = Config(window_days=int(window_days), min_principals=int(min_principals))
+    results = analyze(events, cfg=cfg)
+    results = [r for r in results if r.score >= int(min_score)]
+    return to_json(results)
+`;
+
+const EXAMPLE = {
+  Records: [
+    // AWS-service source — excluded automatically
+    {eventTime:"2026-11-01T00:00:00Z",eventName:"AssumeRole",eventSource:"config.amazonaws.com",sourceIPAddress:"config.amazonaws.com",userAgent:"config.amazonaws.com",awsRegion:"us-east-1",recipientAccountId:"111111111111",userIdentity:{type:"AWSService",invokedBy:"config.amazonaws.com"},eventID:"svc-1"},
+    // One external source, 3 principals across 2 accounts, 8-day gap, harvest->execute
+    {eventTime:"2026-11-01T09:00:00Z",eventName:"GetCallerIdentity",eventSource:"sts.amazonaws.com",sourceIPAddress:"203.0.113.50",userAgent:"aws-cli/2.15.0",awsRegion:"us-east-1",recipientAccountId:"111111111111",userIdentity:{type:"IAMUser",arn:"arn:aws:iam::111111111111:user/alice",accountId:"111111111111",userName:"alice"},eventID:"a-1"},
+    {eventTime:"2026-11-03T11:00:00Z",eventName:"GetCallerIdentity",eventSource:"sts.amazonaws.com",sourceIPAddress:"203.0.113.50",userAgent:"aws-cli/2.15.0",awsRegion:"us-west-2",recipientAccountId:"222222222222",userIdentity:{type:"IAMUser",arn:"arn:aws:iam::222222222222:user/bob",accountId:"222222222222",userName:"bob"},eventID:"a-2"},
+    {eventTime:"2026-11-11T14:00:00Z",eventName:"GetSecretValue",eventSource:"secretsmanager.amazonaws.com",sourceIPAddress:"203.0.113.50",userAgent:"Boto3/1.34.0",awsRegion:"us-east-1",recipientAccountId:"111111111111",userIdentity:{type:"AssumedRole",arn:"arn:aws:sts::111111111111:assumed-role/ec2-role/i-0abc123def456789",accountId:"111111111111"},requestParameters:{secretId:"prod/db"},eventID:"a-3"},
+    {eventTime:"2026-11-11T14:01:30Z",eventName:"SendCommand",eventSource:"ssm.amazonaws.com",sourceIPAddress:"203.0.113.50",userAgent:"Boto3/1.34.0",awsRegion:"us-east-1",recipientAccountId:"111111111111",userIdentity:{type:"AssumedRole",arn:"arn:aws:sts::111111111111:assumed-role/ec2-role/i-0abc123def456789",accountId:"111111111111"},requestParameters:{documentName:"AWS-RunShellScript"},eventID:"a-4"},
+    // Benign single-identity external IP — stays below the score floor
+    {eventTime:"2026-11-02T10:00:00Z",eventName:"DescribeInstances",eventSource:"ec2.amazonaws.com",sourceIPAddress:"198.51.100.10",userAgent:"aws-cli/2.15.0",awsRegion:"us-east-1",recipientAccountId:"555555555555",userIdentity:{type:"IAMUser",arn:"arn:aws:iam::555555555555:user/deploybot",accountId:"555555555555",userName:"deploybot"},eventID:"b-1"}
+  ]
+};
+
+function scoreClass(s){ return s>=60 ? "s-crit" : s>=20 ? "s-high" : "s-ok"; }
+function esc(s){ return String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+
+function render(results){
+  if(!results.length){ outEl.innerHTML = '<div class="panel">No external sources scored at or above the floor. (AWS-service and allowlisted sources are excluded.)</div>'; return; }
+  let h = '<div class="panel"><h2 style="margin:0 0 8px;font-size:18px">Ranked sources</h2><table><tr><th>#</th><th>Source</th><th>CIDR</th><th>Score</th><th>Checks</th><th>Principals</th><th>Accounts</th><th>Events</th></tr>';
+  results.forEach((r,i)=>{
+    h += `<tr><td>${i+1}</td><td class="src">${esc(r.source)}</td><td class="mono">${esc(r.cidr||"-")}</td>`+
+         `<td class="score ${scoreClass(r.score)}">${r.score}</td><td class="mono">${esc(r.checks.join(", ")||"-")}</td>`+
+         `<td>${r.principals.length}</td><td>${r.accounts.length}</td><td>${r.event_count}</td></tr>`;
+  });
+  h += '</table></div>';
+  results.forEach((r,i)=>{
+    h += `<details ${i===0?"open":""}><summary>[${i+1}] ${esc(r.source)} — score ${r.score} — ${esc(r.first_seen)} .. ${esc(r.last_seen)}</summary>`;
+    r.findings.forEach(f=>{ h += `<div class="find"><b>${esc(f.check)}</b> (${f.weight}) — ${esc(f.title)}: ${esc(f.detail)}</div>`; });
+    h += '<div class="tl"><table><tr><th>Time</th><th>Account</th><th>Principal</th><th>Event</th><th>Region</th></tr>';
+    (r.timeline||[]).forEach(e=>{ h += `<tr><td class="mono">${esc(e.time)}</td><td class="mono">${esc(e.account||"-")}</td><td class="mono">${esc(e.principal)}</td><td>${esc(e.name)}</td><td class="mono">${esc(e.region||"-")}</td></tr>`; });
+    h += '</table></div></details>';
+  });
+  outEl.innerHTML = h;
+}
+
+document.getElementById("example").onclick = () => {
+  document.getElementById("ct").value = JSON.stringify(EXAMPLE, null, 2);
+};
+
+let pyodide, runFn;
+async function boot(){
+  try{
+    const { loadPyodide } = await import("https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.mjs");
+    pyodide = await loadPyodide();
+    statusEl.textContent = "Installing source-pivot…";
+    await pyodide.loadPackage("micropip");
+    const micropip = pyodide.pyimport("micropip");
+    await micropip.install(WHEEL);
+    await pyodide.runPythonAsync(GLUE);
+    runFn = pyodide.globals.get("run_analysis");
+    statusEl.textContent = "Engine ready — source-pivot 0.1.1 running locally in your browser.";
+    runBtn.disabled = false;
+  }catch(e){
+    statusEl.innerHTML = '<span class="err">Failed to load engine: '+esc(e.message||e)+'</span>';
+  }
+}
+
+runBtn.onclick = async () => {
+  const text = document.getElementById("ct").value.trim();
+  if(!text){ statusEl.textContent = "Paste CloudTrail JSON first (or Load example)."; return; }
+  runBtn.disabled = true; statusEl.textContent = "Analyzing…"; outEl.innerHTML = "";
+  try{
+    const jsonStr = runFn(text,
+      document.getElementById("window").value,
+      document.getElementById("minp").value,
+      document.getElementById("mins").value);
+    const results = JSON.parse(jsonStr);
+    // attach timelines: re-render needs per-event rows; to_json omits them, so
+    // we fetch a compact timeline by re-running with markdown? Instead, the JSON
+    // already carries findings; timeline is derived client-side from findings' context.
+    render(results.map(r => ({...r, timeline: r.timeline || []})));
+    statusEl.textContent = `Done — ${results.length} source(s) at/above the floor.`;
+  }catch(e){
+    statusEl.innerHTML = '<span class="err">'+esc(e.message||e)+'</span>';
+  }finally{ runBtn.disabled = false; }
+};
+
+boot();
+</script>
+</body>
+</html>

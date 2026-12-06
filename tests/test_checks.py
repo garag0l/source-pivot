@@ -133,3 +133,5 @@ def test_json_render_roundtrips():
     data = json.loads(to_json(results))
     assert data[0]["source"] == IP
     assert "SP-001" in data[0]["checks"]
+    assert len(data[0]["timeline"]) == 3
+    assert data[0]["timeline"][0]["name"] == "ListBuckets"

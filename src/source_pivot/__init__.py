@@ -6,4 +6,4 @@ accounts and long time windows -- the axis most detection logic misses because
 it groups by principal or session instead.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"

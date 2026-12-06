@@ -28,6 +28,17 @@ def to_json(results: Iterable[SourceResult]) -> str:
                 "first_seen": _fmt_time(r.first_seen),
                 "last_seen": _fmt_time(r.last_seen),
                 "event_count": len(r.events),
+                "timeline": [
+                    {
+                        "time": _fmt_time(e.time),
+                        "account": e.account,
+                        "principal": short_principal(e.principal),
+                        "name": e.name,
+                        "region": e.region,
+                        "event_id": e.event_id,
+                    }
+                    for e in r.events
+                ],
                 "findings": [
                     {
                         "check": f.check,
