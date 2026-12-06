@@ -69,12 +69,12 @@
   <div class="foot">
     Defensive, authorized use only — reads CloudTrail logs you are permitted to review; it never calls AWS.
     Source & CLI: <a href="https://github.com/garag0l/source-pivot">github.com/garag0l/source-pivot</a>.
-    Runs <code>source-pivot 0.1.1</code> entirely client-side.
+    Runs <code>source-pivot 0.1.2</code> entirely client-side.
   </div>
 </div>
 
 <script type="module">
-const WHEEL = "source_pivot-0.1.1-py3-none-any.whl";
+const WHEEL = "source_pivot-0.1.2-py3-none-any.whl";
 const statusEl = document.getElementById("status");
 const runBtn = document.getElementById("run");
 const outEl = document.getElementById("out");
@@ -144,7 +144,7 @@ async function boot(){
     await micropip.install(WHEEL);
     await pyodide.runPythonAsync(GLUE);
     runFn = pyodide.globals.get("run_analysis");
-    statusEl.textContent = "Engine ready — source-pivot 0.1.1 running locally in your browser.";
+    statusEl.textContent = "Engine ready — source-pivot 0.1.2 running locally in your browser.";
     runBtn.disabled = false;
   }catch(e){
     statusEl.innerHTML = '<span class="err">Failed to load engine: '+esc(e.message||e)+'</span>';

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import datetime as dt
 import ipaddress
 from collections import defaultdict
@@ -179,22 +180,26 @@ def _check_sp004(events: list[Event], cfg: Config) -> Finding | None:
 
 
 def _check_sp005(events: list[Event], cfg: Config) -> Finding | None:
-    evs = sorted(events, key=lambda e: e.time)
-    window = dt.timedelta(seconds=cfg.harvest_exec_window_seconds)
-    harvests = [e for e in evs if e.is_harvest]
-    executes = [e for e in evs if e.is_execute]
+    # Only sort the (usually small) harvest/execute subsets, not every event —
+    # a single-identity source can have millions of unrelated events.
+    harvests = sorted((e for e in events if e.is_harvest), key=lambda e: e.time)
+    executes = sorted((e for e in events if e.is_execute), key=lambda e: e.time)
     if not harvests or not executes:
         return None
-    for h in harvests:
-        for x in executes:
-            delta = (x.time - h.time).total_seconds()
-            if 0 <= delta <= window.total_seconds():
-                detail = (
-                    f"{h.name} then {x.name} within "
-                    f"{int(delta)}s (<= {cfg.harvest_exec_window_seconds}s)"
-                )
-                ids = [i for i in (h.event_id, x.event_id) if i]
-                return Finding("SP-005", detail, ids)
+    window = dt.timedelta(seconds=cfg.harvest_exec_window_seconds)
+    htimes = [h.time for h in harvests]
+    for x in executes:
+        # earliest harvest at/after (x - window); if it's also <= x, it's a hit.
+        i = bisect.bisect_left(htimes, x.time - window)
+        if i < len(htimes) and htimes[i] <= x.time:
+            h = harvests[i]
+            delta = int((x.time - h.time).total_seconds())
+            detail = (
+                f"{h.name} then {x.name} within {delta}s "
+                f"(<= {cfg.harvest_exec_window_seconds}s)"
+            )
+            ids = [eid for eid in (h.event_id, x.event_id) if eid]
+            return Finding("SP-005", detail, ids)
     return None
 
 

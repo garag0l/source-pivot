@@ -33,6 +33,9 @@ def test_normalize_ua():
     assert normalize_ua("aws-cli/2.15.0 Python/3.11") == "aws-cli"
     assert normalize_ua("Boto3/1.34 md/Botocore#1.34") == "boto3"
     assert normalize_ua("") == ""
+    # CloudTrail wraps UAs in brackets, e.g. flaws.cloud logs.
+    assert normalize_ua("[boto3/1.0]") == "boto3"
+    assert normalize_ua("[S3Console/0.4]") == "s3console"
 
 
 def test_is_aws_source():

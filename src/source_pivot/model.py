@@ -82,8 +82,11 @@ def normalize_ua(user_agent: str) -> str:
         return ""
     ua = user_agent.strip()
     # The leading token up to the first space or slash is a good family key
-    # (e.g. "aws-cli/2.15.0 Python/3.11 ..." -> "aws-cli", "Boto3/1.34 ..." -> "Boto3").
+    # (e.g. "aws-cli/2.15.0 Python/3.11 ..." -> "aws-cli", "Boto3/1.34 ..." -> "boto3").
     head = re.split(r"[\s/]", ua, maxsplit=1)[0]
+    # CloudTrail often wraps the UA in brackets, e.g. "[boto3/1.0]" or
+    # "[S3Console/0.4]"; strip surrounding punctuation so families normalize.
+    head = head.strip("[](){}<>'\"")
     return head.lower()
 
 
